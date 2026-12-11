@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="description" content="groove3D · 可换装 3D 黑胶唱片机播放器，原生 Web Audio 与 Three.js 实现。" />
+  <title>groove3D · 可换装 3D 黑胶唱片机播放器</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%230b0c10'/%3E%3Ccircle cx='32' cy='32' r='23' fill='none' stroke='%23a97a3d' stroke-width='2'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23555' stroke-width='1.4'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23d6a35f'/%3E%3Ccircle cx='32' cy='32' r='2.2' fill='%230b0c10'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="main.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div class="app" id="app">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <div class="brand-text">
+            <h1>groove3D</h1>
+            <p>可换装 3D 黑胶唱片机</p>
+          </div>
+        </div>
+        <div class="now-chip">
+          <span class="status-dot" id="stage-status" aria-hidden="true"></span>
+          <div class="now-text">
+            <strong id="stage-title">等待播放</strong>
+            <span id="stage-sub">拖入音频，或按下播放试听内置合成曲目</span>
+          </div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button class="ghost-btn" id="btn-shelf" type="button" aria-controls="record-shelf" aria-expanded="false" aria-label="打开唱片架" title="打开唱片架">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2.6a6.4 6.4 0 1 1 0 12.8 6.4 6.4 0 0 1 0-12.8zm0 4.2a2.2 2.2 0 1 1 0 4.4 2.2 2.2 0 0 1 0-4.4z"/></svg>
+          <span>唱片架</span>
+        </button>
+        <button class="ghost-btn" id="btn-playlist" type="button" aria-controls="playlist-drawer" aria-expanded="false" aria-label="打开歌单与导入面板" title="打开歌单与导入面板">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11v2H4zm0 5h11v2H4zm0 5h7v2H4zm14-9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm-1 5.6V19a2.4 2.4 0 1 0 2 2.36V10.4z"/></svg>
+          <span>歌单</span>
+        </button>
+        <button class="ghost-btn" id="btn-console-toggle" type="button" aria-controls="console" aria-expanded="true" aria-label="展开或收起换装工作台" title="换装工作台">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v2H4zm0 6h16v2H4zm0 6h16v2H4z"/></svg>
+          <span id="console-label">收起换装</span>
+        </button>
+        <button class="ghost-btn" id="btn-hud" type="button" aria-pressed="false" aria-label="进入纯净视图" title="纯净视图 (U)">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c5 0 9 4.5 9 7s-4 7-9 7-9-4.5-9-7 4-7 9-7zm0 2.2A4.8 4.8 0 1 0 12 17a4.8 4.8 0 0 0 0-9.8zm0 2.2a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z"/></svg>
+          <span id="hud-label">纯净视图</span>
+        </button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="stage-wrap" id="stage-wrap" aria-label="3D 黑胶唱机舞台">
+        <div class="stage" id="stage"></div>
+        <div class="stage-sheen" aria-hidden="true"></div>
+        <div class="stage-loading" id="stage-loading">
+          <span class="spinner" aria-hidden="true"></span>
+          <span>正在点亮唱机…</span>
+        </div>
+        <div class="stage-fallback" id="stage-fallback" hidden>
+          <h2>3D 场景未能启动</h2>
+          <p>当前环境可能未开启 WebGL，或网络无法加载 Three.js 模块。播放器与歌单仍可正常使用；请尝试开启硬件加速、更换浏览器或刷新页面。</p>
+        </div>
+
+        <div class="cam-bar cam-dock" role="group" aria-label="切换相机视角">
+          <button type="button" data-camera="classic" class="cam-btn is-active">经典斜角</button>
+          <button type="button" data-camera="top" class="cam-btn">俯视盘面</button>
+          <button type="button" data-camera="stylus" class="cam-btn">唱针特写</button>
+          <button type="button" data-camera="reset" class="cam-btn">复位</button>
+        </div>
+
+        <div class="drop-overlay" id="drop-overlay" hidden>
+          <div class="drop-card">
+            <span class="drop-icon" aria-hidden="true"></span>
+            <strong>松开鼠标，导入音频</strong>
+            <small>支持 mp3 / wav / ogg / m4a / flac，可一次拖入多个文件</small>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <aside class="console" id="console" aria-label="换装与听感控制台">
+        <div class="console-head">
+          <div>
+            <h2>换装工作台</h2>
+            <p>所有选择实时生效，并自动保存到本机。</p>
+          </div>
+          <div class="console-head-actions">
+            <span class="save-badge" id="save-badge">已保存</span>
+            <button type="button" class="console-icon-btn" id="btn-help" aria-label="快捷键与操作说明" title="快捷键与操作说明">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.9 15.2h-1.8v-1.8h1.8zm1.5-6.1-.8.6c-.5.4-.7.8-.7 1.6h-1.7c0-1.3.4-1.9 1.1-2.5l.9-.7c.3-.2.4-.5.4-.9 0-.7-.5-1.2-1.3-1.2s-1.4.5-1.5 1.3H8.9C9 7.6 10 6.5 12 6.5c1.9 0 3.2 1 3.2 2.7 0 .8-.3 1.4-.8 1.9z"/></svg>
+            </button>
+            <button type="button" class="console-icon-btn" id="btn-theme" aria-label="切换深色或浅色界面" title="切换深色 / 浅色界面">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
+              <span class="visually-hidden" id="theme-label">浅色</span>
+            </button>
+          </div>
+        </div>
+
+        <section class="panel">
+          <h3>机身材质</h3>
+          <div class="swatch-grid" data-group="body">
+            <button type="button" class="swatch" data-value="walnut" aria-pressed="true">
+              <span class="dot" style="--sw:#5c3b25; --sw2:#c9a05a"></span>
+              <span class="swatch-label">胡桃木复古</span>
+            </button>
+            <button type="button" class="swatch" data-value="titanium" aria-pressed="false">
+              <span class="dot" style="--sw:#3b3f46; --sw2:#d5dbe3"></span>
+              <span class="swatch-label">钛金现代</span>
+            </button>
+            <button type="button" class="swatch" data-value="birch" aria-pressed="false">
+              <span class="dot" style="--sw:#dcc49c; --sw2:#b98e57"></span>
+              <span class="swatch-label">原木极简</span>
+            </button>
+            <button type="button" class="swatch" data-value="neon" aria-pressed="false">
+              <span class="dot" style="--sw:#1a1a22; --sw2:#5ef0ff"></span>
+              <span class="swatch-label">夜灯霓虹</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h3>精密拆解视图</h3>
+          <div class="inline-field">
+            <label for="toggle-explode">爆炸拆解</label>
+            <button type="button" class="switch" id="toggle-explode" role="switch" aria-checked="false" aria-label="爆炸拆解开关">
+              <span class="switch-knob"></span>
+            </button>
+          </div>
+          <label class="slider-field" for="explode-range">
+            <span>拆解程度 <em id="explode-value">0%</em></span>
+            <input type="range" id="explode-range" min="0" max="100" step="1" value="0" />
+          </label>
+          <p class="panel-note">拖动滑块无级展开零件，悬停悬浮部件查看工程标注；播放或换碟时会自动合拢。</p>
+        </section>
+
+        <section class="panel">
+          <h3>唱盘 · 唱臂 · 防尘罩</h3>
+          <span class="field-label">唱盘 / 碟片</span>
+          <div class="seg" data-group="record">
+            <button type="button" data-value="black" aria-pressed="true">经典黑胶</button>
+            <button type="button" data-value="color" aria-pressed="false">彩胶透光</button>
+            <button type="button" data-value="metal" aria-pressed="false">金属刻度</button>
+          </div>
+          <div class="inline-field">
+            <label for="vinyl-color">碟片配色</label>
+            <input type="color" id="vinyl-color" value="#0b0b0e" aria-label="碟片配色" />
+          </div>
+          <button type="button" class="btn btn-soft" id="btn-flip">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4a8 8 0 0 1 7.5 5.2h-2.3A5.8 5.8 0 0 0 12 6.2V9L7.4 5.4 12 1.8zM4.5 14.8h2.3A5.8 5.8 0 0 0 12 17.8V15l4.6 3.6L12 22.2v-3.2a8 8 0 0 1-7.5-4.2z"/></svg>
+            翻面 · SIDE B
+          </button>
+          <span class="field-label">唱臂形态</span>
+          <div class="seg" data-group="arm">
+            <button type="button" data-value="straight" aria-pressed="true">直管唱臂</button>
+            <button type="button" data-value="s" aria-pressed="false">S 型弯管</button>
+          </div>
+          <span class="field-label">防尘罩</span>
+          <div class="seg seg-4" data-group="cover">
+            <button type="button" data-value="closed" aria-pressed="false">盖上</button>
+            <button type="button" data-value="half" aria-pressed="true">半开</button>
+            <button type="button" data-value="open" aria-pressed="false">掀开</button>
+            <button type="button" data-value="hidden" aria-pressed="false">隐藏</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h3>中心贴纸</h3>
+          <div class="swatch-grid swatch-grid-compact" data-group="stickerStyle">
+            <button type="button" class="swatch" data-value="label" aria-pressed="true">
+              <span class="dot dot-ring" style="--sw:#d9a85a; --sw2:#1a1a1a"></span>
+              <span class="swatch-label">厂牌风</span>
+            </button>
+            <button type="button" class="swatch" data-value="minimal" aria-pressed="false">
+              <span class="dot dot-ring" style="--sw:#f1ece1; --sw2:#6b6254"></span>
+              <span class="swatch-label">极简环</span>
+            </button>
+            <button type="button" class="swatch" data-value="retro" aria-pressed="false">
+              <span class="dot dot-ring" style="--sw:#efe3c9; --sw2:#b8442e"></span>
+              <span class="swatch-label">复古编号</span>
+            </button>
+            <button type="button" class="swatch" data-value="blank" aria-pressed="false">
+              <span class="dot dot-ring" style="--sw:#dbe6f0; --sw2:#7c8a98"></span>
+              <span class="swatch-label">纯色留白</span>
+            </button>
+            <button type="button" class="swatch swatch-wide" id="swatch-cover" data-value="cover" aria-pressed="false">
+              <span class="dot dot-cover"></span>
+              <span class="swatch-label">先上传封面</span>
+            </button>
+          </div>
+          <div class="inline-field">
+            <label for="sticker-color">贴纸主色</label>
+            <input type="color" id="sticker-color" value="#d9a85a" aria-label="贴纸主色" />
+          </div>
+          <button type="button" class="btn btn-soft" id="btn-sticker-upload">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 6 9h4v7h4V9h4zm-7 15h14v3H5z"/></svg>
+            上传并裁剪封面贴纸
+          </button>
+          <p class="panel-note">上传后可拖动、缩放裁剪，贴纸会裁成圆形并随唱片一起旋转。</p>
+          <input type="file" id="sticker-input" accept="image/*" hidden />
+        </section>
+
+        <section class="panel">
+          <h3>环境光影</h3>
+          <div class="seg seg-wrap" data-group="lighting">
+            <button type="button" data-value="warm" aria-pressed="true">暖黄午后</button>
+            <button type="button" data-value="night" aria-pressed="false">深夜听音</button>
+            <button type="button" data-value="morning" aria-pressed="false">清晨自然</button>
+            <button type="button" data-value="neon" aria-pressed="false">霓虹夜色</button>
+          </div>
+          <div class="inline-field">
+            <label for="toggle-neon">机身氛围灯带</label>
+            <button type="button" class="switch" id="toggle-neon" role="switch" aria-checked="true" aria-label="机身氛围灯带">
+              <span class="switch-knob"></span>
+            </button>
+          </div>
+          <p class="panel-note">空间氛围</p>
+          <div class="seg seg-wrap" data-group="environment">
+            <button type="button" data-value="studio" aria-pressed="true">暗房展台</button>
+            <button type="button" data-value="wood" aria-pressed="false">监听木桌</button>
+            <button type="button" data-value="mono" aria-pressed="false">极简光影</button>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h3>听感与转速</h3>
+          <span class="field-label">转速</span>
+          <div class="seg" data-group="rpm">
+            <button type="button" data-value="33.33" aria-pressed="true">33⅓ RPM</button>
+            <button type="button" data-value="45" aria-pressed="false">45 RPM</button>
+          </div>
+          <span class="field-label">听感模式</span>
+          <div class="seg seg-3" data-group="listeningMode">
+            <button type="button" data-value="clean" aria-pressed="false">原声直出</button>
+            <button type="button" data-value="warm" aria-pressed="true">温暖黑胶</button>
+            <button type="button" data-value="night" aria-pressed="false">深夜轻柔</button>
+          </div>
+          <div class="inline-field">
+            <label for="toggle-noise">黑胶底噪</label>
+            <button type="button" class="switch" id="toggle-noise" role="switch" aria-checked="true" aria-label="黑胶底噪开关">
+              <span class="switch-knob"></span>
+            </button>
+          </div>
+          <div class="inline-field">
+            <label for="toggle-sfx">机械音效</label>
+            <button type="button" class="switch" id="toggle-sfx" role="switch" aria-checked="true" aria-label="机械音效开关">
+              <span class="switch-knob"></span>
+            </button>
+          </div>
+          <label class="slider-field" for="noise-level">
+            <span>底噪强度 <em id="noise-level-value">50%</em></span>
+            <input type="range" id="noise-level" min="0" max="100" step="1" value="50" />
+          </label>
+          <label class="slider-field" for="filter-freq">
+            <span>低通滤波 <em id="filter-value">4.2 kHz</em></span>
+            <input type="range" id="filter-freq" min="300" max="20000" step="50" value="4200" />
+          </label>
+        </section>
+
+        <section class="panel">
+          <h3>我的预设</h3>
+          <div class="preset-save">
+            <input type="text" id="preset-name" maxlength="20" placeholder="给这套搭配起个名字" aria-label="预设名称" />
+            <button type="button" class="btn btn-primary" id="btn-save-preset">保存</button>
+          </div>
+          <div class="preset-list" id="preset-list">
+            <p class="empty-hint">还没有自定义预设，调好外观后点“保存”。</p>
+          </div>
+          <div class="preset-actions">
+            <button type="button" class="btn btn-ghost" id="btn-export">导出 JSON</button>
+            <button type="button" class="btn btn-ghost" id="btn-import">导入 JSON</button>
+          </div>
+          <input type="file" id="preset-input" accept="application/json,.json" hidden />
+        </section>
+
+        <p class="console-foot">提示：按 <kbd>Space</kbd> 播放 / 暂停，<kbd>1</kbd>–<kbd>3</kbd> 切换视角，<kbd>U</kbd> 隐藏整个界面。</p>
+      </aside>
+
+    <footer class="transport" id="transport" aria-label="播放控制">
+      <div class="transport-main">
+        <div class="track-mini">
+          <div class="vinyl-mini" id="mini-vinyl" aria-hidden="true"></div>
+          <div class="track-mini-text">
+            <strong id="now-title">—</strong>
+            <span id="now-sub">从歌单选择一首开始</span>
+          </div>
+        </div>
+
+        <div class="transport-buttons">
+          <button type="button" class="round-btn" id="btn-prev" aria-label="上一首" title="上一首 (P)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2v14H6zm12 0-9 7 9 7z"/></svg>
+          </button>
+          <button type="button" class="play-btn" id="btn-play" aria-label="播放" title="播放 / 暂停 (Space)">
+            <svg viewBox="0 0 24 24" class="icon-play" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+            <svg viewBox="0 0 24 24" class="icon-pause" aria-hidden="true"><path d="M7 5h4v14H7zm6 0h4v14h-4z"/></svg>
+            <span class="play-spinner" aria-hidden="true"></span>
+          </button>
+          <button type="button" class="round-btn" id="btn-next" aria-label="下一首" title="下一首 (N)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16 5h2v14h-2zM6 5l9 7-9 7z"/></svg>
+          </button>
+        </div>
+
+        <button type="button" class="transport-toggle" id="btn-transport-toggle" aria-expanded="true" aria-controls="transport-extra" aria-label="收起播放控制" title="展开 / 收起播放控制">
+          <span id="transport-toggle-label">收起</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </div>
+
+      <div class="transport-extra" id="transport-extra">
+        <div class="timeline">
+          <span class="time" id="time-current">0:00</span>
+          <input type="range" id="seek" min="0" max="1000" step="1" value="0" aria-label="播放进度" />
+          <span class="time" id="time-total">0:00</span>
+        </div>
+        <div class="transport-extra-row">
+          <button type="button" class="round-btn loop-btn" id="btn-loop" aria-label="循环模式" title="循环模式">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h9V4l4 4-4 4V9H8a3 3 0 0 0-3 3H3a5 5 0 0 1 5-5zm10 10H8v3l-4-4 4-4v3h8a3 3 0 0 0 3-3h2a5 5 0 0 1-5 5z"/></svg>
+            <span id="loop-label" class="loop-label">列表</span>
+          </button>
+          <div class="volume-box">
+            <button type="button" class="vol-btn" id="btn-mute" aria-label="静音" aria-pressed="false" title="点击静音 / 再次点击恢复音量">
+              <svg class="vol-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm12.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 2.2v2.1a8 8 0 0 1 0 15.4v2.1a10 10 0 0 0 0-19.6z"/></svg>
+              <svg class="vol-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4zm13.6 3 2.7-2.7-1.4-1.4-2.7 2.7-2.7-2.7-1.4 1.4 2.7 2.7-2.7 2.7 1.4 1.4 2.7-2.7 2.7 2.7 1.4-1.4z"/></svg>
+            </button>
+            <input type="range" id="volume" min="0" max="100" step="1" value="80" aria-label="音量" />
+          </div>
+        </div>
+      </div>
+    </footer>
+
+    <button type="button" class="hud-restore" id="btn-hud-restore" aria-label="显示界面" title="显示界面 (U)">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5c5 0 9 4.5 9 7s-4 7-9 7-9-4.5-9-7 4-7 9-7zm0 2.2A4.8 4.8 0 1 0 12 17a4.8 4.8 0 0 0 0-9.8zm0 2.2a2.6 2.6 0 1 1 0 5.2 2.6 2.6 0 0 1 0-5.2z"/></svg>
+      <span>显示界面</span>
+    </button>
+  </div>
+
+  <div class="scrim" id="scrim" hidden></div>
+
+  <aside class="shelf" id="record-shelf" aria-label="唱片架" aria-hidden="true">
+    <header class="shelf-head">
+      <div>
+        <h2>唱片架</h2>
+        <p>按住封套拖到唱盘，或点击让唱片上盘</p>
+      </div>
+      <button type="button" class="round-btn" id="btn-shelf-close" aria-label="收起唱片架">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="shelf-rail" id="shelf-rail"></div>
+  </aside>
+
+  <aside class="drawer" id="playlist-drawer" aria-label="播放列表与音频导入" aria-hidden="true">
+    <header class="drawer-head">
+      <div>
+        <h2>播放列表</h2>
+        <p id="track-count">0 首曲目</p>
+      </div>
+      <button type="button" class="round-btn" id="btn-drawer-close" aria-label="关闭歌单">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <div class="import-zone" id="dropzone">
+      <div class="import-icon" aria-hidden="true"></div>
+      <strong>把音频拖到这里</strong>
+      <span>或从电脑中选择本地文件</span>
+      <button type="button" class="btn btn-primary" id="btn-import-audio">导入音频</button>
+      <small>支持 mp3 / wav / ogg / m4a / flac，可多选</small>
+      <input type="file" id="audio-input" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac,.aac" multiple hidden />
+    </div>
+
+    <ul class="track-list" id="track-list" aria-label="曲目列表"></ul>
+    <p class="drawer-note">内置两首纯合成试听曲目无需联网。导入的本地音频会自动保存到本机（浏览器 IndexedDB），下次打开仍在；拖动曲目前的 ⠿ 图标可调整顺序。</p>
+  </aside>
+
+  <dialog class="dialog" id="help-dialog" aria-labelledby="help-title">
+    <div class="dialog-head">
+      <h2 id="help-title">操作与快捷键</h2>
+      <button type="button" class="round-btn" id="btn-help-close" aria-label="关闭说明">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <h3>3D 唱机</h3>
+      <ul>
+        <li>左键拖拽旋转视角，滚轮缩放，右键拖拽平移。</li>
+        <li>可 360° 环绕并从高处、低处观察唱机；切换视角预设后，一旦拖拽或滚轮就立即把控制权交还给你。</li>
+        <li>点击唱臂即可开始 / 暂停播放，鼠标移到唱臂上会变成小手。</li>
+        <li>防尘罩未隐藏时，点击玻璃罩即可在「盖上 → 半开 → 掀开」之间循环开合，右侧防尘罩分段按钮会同步高亮。</li>
+        <li>点击唱机上的 <b>33</b> / <b>45</b> 小按键也能切换转速。</li>
+        <li>鼠标悬停在可点击部件（唱臂、防尘罩、转速按键）上时，指针会变成小手提示可点击。</li>
+        <li>播放时唱针落下、碟片转动；暂停后唱臂抬起归位。</li>
+        <li>按住唱盘上的唱片向外拖出即可卸下；拖到唱机外侧松手完成卸碟，松在唱盘上则放回。</li>
+        <li>唱臂归位时双击唱片可在 A / B 面之间翻面，唱片会抬起、空中翻转后落回。</li>
+      </ul>
+      <h3>一曲一碟与换碟</h3>
+      <ul>
+        <li>每首曲目都拥有独立唱片外观（盘面颜色、贴纸、封面、A/B 面），切歌时互不覆盖。</li>
+        <li>点击歌单封套、顶部「唱片架」里的卡片，或把封套直接拖到 3D 唱盘，都会执行完整的换碟动画：抬臂归位 → 退旧碟 → 新碟对准主轴落下 → 落针开唱。</li>
+        <li>拖拽时指针旁会跟随一张迷你唱片预览，唱盘区域亮起放置光圈；拖到唱盘外松手会平滑取消。</li>
+        <li>右边的「碟片配色」与贴纸、封面设置只作用于当前正在使用的唱片。</li>
+        <li>「机械音效」开关可控制抬臂、落针、防尘罩开合与换碟落盘的合成音效。</li>
+      </ul>
+      <h3>换装与听感</h3>
+      <ul>
+        <li>右侧控制台可随时更换材质、碟片、唱臂、防尘罩、贴纸、灯光与听感。</li>
+        <li>中心贴纸提供厂牌风 / 极简环 / 复古编号 / 纯色留白四种风格；上传本地图片后会弹出裁剪框，可拖动、缩放后应用为“我的封面”。</li>
+        <li>点击顶栏「换装」可展开 / 收起右侧工作台；主题切换与操作说明入口都收纳在工作台标题栏。</li>
+        <li>「精密拆解视图」可一键或拖动滑块无级展开内部马达、转盘、轴承与电路板；拆解状态下悬停部件可查看工程标注，播放或换碟会自动合拢。</li>
+        <li>按 <b>U</b> 或顶栏「纯净视图」可收起全部 HUD，只留下 3D 唱机与光影；再按 <b>U</b> 或 <b>Esc</b> 恢复。</li>
+        <li>所有选择会自动保存到本机，下次打开自动还原。</li>
+        <li>“我的预设”可保存整套搭配，并导出 / 导入 JSON。</li>
+      </ul>
+      <h3>音频导入</h3>
+      <ul>
+        <li>点击“歌单 → 导入音频”，或把文件直接拖到 3D 舞台。</li>
+        <li>支持多选；导入完成后会自动选中第一首新曲目。</li>
+        <li>内置曲目由 Web Audio 实时合成，完全离线可用。</li>
+      </ul>
+      <h3>快捷键</h3>
+      <dl class="shortcut-list">
+        <div><dt><kbd>Space</kbd></dt><dd>播放 / 暂停</dd></div>
+        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>后退 / 前进 5 秒</dd></div>
+        <div><dt><kbd>N</kbd> / <kbd>P</kbd></dt><dd>换下一张 / 上一张唱片</dd></div>
+        <div><dt><kbd>F</kbd></dt><dd>翻面（SIDE A / B）</dd></div>
+        <div><dt><kbd>X</kbd></dt><dd>整机 / 爆炸拆解</dd></div>
+        <div><dt><kbd>L</kbd></dt><dd>循环模式</dd></div>
+        <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>经典 / 俯视 / 唱针视角</dd></div>
+        <div><dt><kbd>C</kbd></dt><dd>收起 / 展开换装工作台</dd></div>
+        <div><dt><kbd>U</kbd></dt><dd>纯净视图（隐藏全部界面）</dd></div>
+        <div><dt><kbd>G</kbd></dt><dd>打开 / 关闭歌单</dd></div>
+        <div><dt><kbd>H</kbd></dt><dd>打开本说明</dd></div>
+      </dl>
+    </div>
+  </dialog>
+
+  <dialog class="dialog dialog-small" id="rename-dialog" aria-labelledby="rename-title">
+    <form method="dialog" id="rename-form">
+      <div class="dialog-head">
+        <h2 id="rename-title">重命名曲目</h2>
+        <button type="button" class="round-btn" id="btn-rename-close" aria-label="关闭">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <div class="dialog-body">
+        <label class="text-field" for="rename-input">
+          <span>显示名称</span>
+          <input type="text" id="rename-input" maxlength="60" required autocomplete="off" />
+        </label>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn btn-ghost" id="btn-rename-cancel">取消</button>
+        <button type="submit" class="btn btn-primary">保存名称</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="dialog dialog-small" id="crop-dialog" aria-labelledby="crop-title">
+    <div class="dialog-head">
+      <h2 id="crop-title">裁剪封面贴纸</h2>
+      <button type="button" class="round-btn" id="btn-crop-close" aria-label="关闭">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div class="crop-stage" id="crop-stage">
+        <img class="crop-image" id="crop-image" alt="待裁剪的封面" />
+        <span class="crop-ring" aria-hidden="true"></span>
+      </div>
+      <label class="field-label" for="crop-zoom">缩放</label>
+      <input type="range" id="crop-zoom" min="100" max="400" step="1" value="100" aria-label="裁剪缩放" />
+      <p class="panel-note">拖动图片选择位置，用滑块或滚轮缩放；白圈内是唱片中心的可见范围。</p>
+    </div>
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" id="btn-crop-reset">复位</button>
+      <button type="button" class="btn btn-primary" id="btn-crop-apply">应用为贴纸</button>
+    </div>
+  </dialog>
+
+  <div class="part-callout" id="part-callout" hidden>
+    <span class="part-callout-dot" aria-hidden="true"></span>
+    <div class="part-callout-text">
+      <strong id="part-callout-name"></strong>
+      <span id="part-callout-desc"></span>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+  <script>
+    // 模块或 CDN 加载失败时兜底，避免页面永久停在加载层
+    window.setTimeout(function () {
+      if (window.__groove3dReady) return;
+      var loading = document.getElementById('stage-loading');
+      var fallback = document.getElementById('stage-fallback');
+      if (loading) loading.classList.add('is-hidden');
+      if (fallback) {
+        fallback.hidden = false;
+        var title = fallback.querySelector('h2');
+        var text = fallback.querySelector('p');
+        if (title) title.textContent = '页面资源加载超时';
+        if (text) {
+          text.textContent = '无法加载 Three.js 或应用脚本。请检查网络连接后刷新页面；若网络受限，请确认浏览器可以访问 cdn.jsdelivr.net。';
+        }
+      }
+    }, 15000);
+  </script>
+</body>
+</html>
